@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Our Memories — Private 3D Museum</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#100b12;color:#fff;font-family:Georgia,serif}
+  #scene{position:fixed;inset:0}
+  #hud{position:fixed;inset:0;pointer-events:none}
+  .top{position:absolute;top:16px;left:50%;transform:translateX(-50%);text-align:center;width:90%;text-shadow:0 2px 12px #000}
+  .top h1{font-weight:normal;letter-spacing:3px;font-size:clamp(22px,5vw,34px);margin:0}
+  .top p{font:12px Arial,sans-serif;letter-spacing:2px;color:#e8cba9;margin:7px 0}
+  .panel{pointer-events:auto;position:absolute;left:12px;top:12px;background:#1c121bcc;border:1px solid #c49a6c66;border-radius:14px;padding:10px 12px;max-width:min(260px,75vw);backdrop-filter:blur(8px);font:12px Arial,sans-serif}
+  .panel button,.panel input{font:13px Arial,sans-serif;border-radius:9px;border:1px solid #bd986f;background:#2a1a22;color:#fff;padding:9px;margin:3px 2px}
+  .panel button{cursor:pointer}
+  .panel input{width:125px}
+  #hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);font:12px Arial,sans-serif;background:#1c121bcc;padding:10px 14px;border-radius:20px;white-space:nowrap;color:#f1dfca}
+  #touch{position:absolute;bottom:74px;left:50%;transform:translateX(-50%);display:flex;gap:12px;pointer-events:auto}
+  #touch button{width:54px;height:48px;border-radius:14px;border:1px solid #d8b48b88;background:#241720cc;color:#fff;font-size:20px}
+  #status{color:#e8cba9;margin-top:5px}
+  #photoNote{position:absolute;right:12px;top:12px;max-width:150px;text-align:right;font:11px Arial,sans-serif;color:#f1dfca;text-shadow:0 1px 5px #000}
+  @media(min-width:800px){#touch{display:none}}
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div id="hud">
+  <div class="panel">
+    <div><b>OUR MEMORIES</b></div>
+    <div style="margin-top:5px">Museum preview · one shared design</div>
+    <div id="status">Local preview — multiplayer not connected yet</div>
+    <button id="addPhoto">Add a photo</button>
+    <input id="photoFile" type="file" accept="image/*" hidden>
+  </div>
+  <div class="top"><h1>Our Memories</h1><p>A LITTLE WORLD MADE OF US</p></div>
+  <div id="photoNote">Your photos can be added to the frames</div>
+  <div id="touch">
+    <button id="left">←</button><button id="forward">↑</button><button id="back">↓</button><button id="right">→</button>
+  </div>
+  <div id="hint">Drag to look around · Use arrow buttons to walk</div>
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const host = document.getElementById('scene');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x130d16);
+scene.fog = new THREE.Fog(0x130d16, 17, 48);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, .1, 100);
+camera.position.set(0,1.65,8);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+host.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffdfc2,0x241323,2.0));
+const warm = new THREE.PointLight(0xffbd83,45,28); warm.position.set(0,5,0); scene.add(warm);
+for(const x of [-6,0,6]){const l=new THREE.PointLight(0xff9e72,22,16);l.position.set(x,3.5,-5);scene.add(l);}
+
+const mat=(color,roughness=.8,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
+const floorMat=mat(0x34232d,.34,.25), wallMat=mat(0x392832), trimMat=mat(0xb78a60,.4,.35), darkMat=mat(0x21151e);
+function box(w,h,d,material,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;}
+
+// Grand gallery room
+box(18,.35,38,floorMat,0,-.2,-8);
+box(18,.35,38,darkMat,0,6.1,-8);
+box(.45,6.3,38,wallMat,-9,3,-8);
+box(.45,6.3,38,wallMat,9,3,-8);
+box(18,6.3,.45,wallMat,0,3,-27);
+box(18,6.3,.45,wallMat,0,3,11);
+// Wall mouldings and columns
+for(let z=-24;z<=8;z+=6){
+  for(const x of [-8.72,8.72]) box(.18,5.7,.22,trimMat,x,3,z);
+}
+for(let z=-25;z<=8;z+=5){
+  box(17.5,.12,.18,trimMat,0,.35,z);
+  box(17.5,.12,.18,trimMat,0,5.65,z);
+}
+// Ceiling ribs
+for(let z=-25;z<=8;z+=6){box(18,.18,.24,trimMat,0,5.85,z);}
+
+// Photo frames on both side walls
+const frameMeshes=[];
+function makeFrame(side,z,idx){
+  const x=side*8.72;
+  const outer=new THREE.Mesh(new THREE.BoxGeometry(.22,2.25,1.75),trimMat);
+  outer.position.set(x,2.8,z);scene.add(outer);
+  const inner=new THREE.Mesh(new THREE.BoxGeometry(.08,1.92,1.42),darkMat);
+  inner.position.set(x-side*.14,2.8,z);scene.add(inner);
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=640;
+  const c=canvas.getContext('2d');
+  const grad=c.createLinearGradient(0,0,512,640);grad.addColorStop(0,'#563447');grad.addColorStop(1,'#d4a477');
+  c.fillStyle=grad;c.fillRect(0,0,512,640);
+  c.fillStyle='#f7e7d5';c.textAlign='center';c.font='38px Georgia';c.fillText('Our Memory',256,290);
+  c.font='24px Georgia';c.fillText('Photo '+idx,256,340);
+  const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
+  const picture=new THREE.Mesh(new THREE.PlaneGeometry(1.32,1.82),new THREE.MeshBasicMaterial({map:tex}));
+  picture.position.set(x-side*.19,2.8,z);picture.rotation.y=side*Math.PI/2;scene.add(picture);
+  frameMeshes.push({canvas,ctx:c,texture:tex,mesh:picture,side,z});
+}
+let n=0;
+for(let z=-23;z<=5;z+=4){makeFrame(-1,z,++n);makeFrame(1,z,++n);}
+
+// Decorative central pedestals and flower-like glowing orbs
+for(const z of [-5,-15,-23]){
+  const p=box(1.4,.9,1.4,trimMat,0,.35,z);
+  const orb=new THREE.Mesh(new THREE.SphereGeometry(.38,24,18),new THREE.MeshStandardMaterial({color:0xffc5a0,emissive:0x9a3f56,emissiveIntensity:1.4,roughness:.25}));
+  orb.position.set(0,1.15,z);scene.add(orb);
+}
+for(let i=0;i<24;i++){
+  const a=i*Math.PI*2/24;
+  const petal=new THREE.Mesh(new THREE.SphereGeometry(.09,10,8),new THREE.MeshStandardMaterial({color:i%2?0xb65d78:0xe7b5a0,emissive:0x4a172a}));
+  petal.position.set(Math.cos(a)*.62,.92,-5+Math.sin(a)*.62);petal.scale.set(1,.45,1);scene.add(petal);
+}
+
+// Player marker: a simple glowing visitor figure
+const player=new THREE.Group();
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.22,.65,4,8),mat(0xc18a9d,.5));
+body.position.y=.65;player.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.2,16,12),mat(0xf1c8ad));
+head.position.y=1.22;player.add(head);
+const halo=new THREE.PointLight(0xffb8d2,5,3);halo.position.y=1.4;player.add(halo);
+player.position.set(0,0,8);scene.add(player);
+
+// Input and camera look
+const keys={};let yaw=0,pitch=0,drag=false,lastX=0,lastY=0;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+renderer.domElement.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);});
+renderer.domElement.addEventListener('pointerup',()=>drag=false);
+renderer.domElement.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;yaw-=dx*.004;pitch=Math.max(-.55,Math.min(.55,pitch-dy*.003));});
+const touchKeys={left:'a',right:'d',forward:'w',back:'s'};
+for(const [id,key] of Object.entries(touchKeys)){
+ const b=document.getElementById(id);
+ const down=e=>{e.preventDefault();keys[key]=true;},up=e=>{e.preventDefault();keys[key]=false;};
+ b.addEventListener('pointerdown',down);b.addEventListener('pointerup',up);b.addEventListener('pointerleave',up);b.addEventListener('pointercancel',up);
+}
+function animate(){
+ requestAnimationFrame(animate);
+ const speed=.075;
+ const forward=(keys['w']||keys['arrowup'])?1:((keys['s']||keys['arrowdown'])?-1:0);
+ const sideways=(keys['d']||keys['arrowright'])?1:((keys['a']||keys['arrowleft'])?-1:0);
+ player.position.x+= (Math.sin(yaw)*forward+Math.cos(yaw)*sideways)*speed;
+ player.position.z+= (-Math.cos(yaw)*forward+Math.sin(yaw)*sideways)*speed;
+ player.position.x=THREE.MathUtils.clamp(player.position.x,-7.8,7.8);
+ player.position.z=THREE.MathUtils.clamp(player.position.z,-25,9.5);
+ camera.position.set(player.position.x,1.65,player.position.z);
+ camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+
+// Add a photo to the next available display frame in this browser preview.
+const fileInput=document.getElementById('photoFile');
+document.getElementById('addPhoto').onclick=()=>fileInput.click();
+fileInput.onchange=()=>{
+ const file=fileInput.files?.[0];if(!file)return;
+ const url=URL.createObjectURL(file),img=new Image();
+ img.onload=()=>{
+  const target=frameMeshes.find(f=>!f.used)||frameMeshes[0];target.used=true;
+  const c=target.ctx,canvas=target.canvas;
+  c.clearRect(0,0,canvas.width,canvas.height);
+  const scale=Math.max(canvas.width/img.width,canvas.height/img.height);
+  const w=img.width*scale,h=img.height*scale;
+  c.drawImage(img,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+  target.texture.needsUpdate=true;URL.revokeObjectURL(url);
+  document.getElementById('status').textContent='Photo added to this preview';
+ };
+ img.src=url;
+};
+</script>
+</body>
+</html>
